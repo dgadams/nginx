@@ -1,0 +1,10 @@
+
+www/html/errors/404.html
+www/html/errors/50x.html
+www/html/index.html
+www/html/public/index.html
+www/html/weather/index.html
+www/html/weather/weather.css
+www/html/weather/weather.js
+www/nginx.conf
+www/nginx.yml
