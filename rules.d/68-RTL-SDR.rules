@@ -1,0 +1,1 @@
+SUBSYSTEM=="usb",ENV{DEVTYPE}=="usb_device",ATTRS{idVendor}=="0bda",MODE:="0666"

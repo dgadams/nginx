@@ -1,0 +1,33 @@
+#!/bin/bash
+# Description:  Brings UP a compose service.  docker cli-plugin.
+# Usage:        docker up compose-file.yml
+# Author:	    Douglas Adams 2024-Aug-22
+
+main(){
+    if [ "$1" == "docker-cli-plugin-metadata" ]; then
+        echo "$SCHEMA"
+    elif [ "$2" == "--help" ]; then
+        echo "$HELP"
+    else
+        docker compose -f $2 up -d
+    fi
+}
+
+SCHEMA=$(cat << EOS
+{
+    "SchemaVersion": "0.1.0",
+    "Vendor": "Douglas Adams",
+    "Version": "v0.1.0",
+    "ShortDescription": "Brings up a compose service"
+}
+EOS
+)
+HELP=$(cat << EOH
+
+Usage:  docker up compose-file.yml
+
+Brings up a compose service
+EOH
+)
+
+main "$@"

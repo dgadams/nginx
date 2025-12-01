@@ -1,0 +1,15 @@
+name: cloudflared
+
+services:
+  cloudflared:
+    container_name: cloudflared
+    image: cloudflare/cloudflared
+    restart: unless-stopped
+    command: tunnel run
+    environment:
+      TUNNEL_TOKEN: eyJhIjoiZjQ4N2Q4OTg1YjM4ZmI4YmM2YTAxMDgxZDE3Nzk4NjgiLCJ0IjoiNTQ0NTMyMzQtOWVhMC00MmZiLTk2YTctZWZjYjlhMGMzM2I1IiwicyI6IlptWmpPVFF4T0RNdE1XSTROUzAwTUdJekxXRTFZVE10Tm1VMk5tTXpPRGt3WldZeiJ9
+    networks:
+      - cf-tunnel
+networks:
+  cf-tunnel:
+    name: cf-tunnel

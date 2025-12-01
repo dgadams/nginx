@@ -2,11 +2,12 @@
 # author:	D.G. Adams 2025-03-16
 #
 # Builds a muntzed down version of nginx.  Size 10.7MB
-FROM debian:bookworm-slim AS dga-build
+#
+FROM debian:trixie-slim AS dga-build
 
 RUN <<EOR
     apt-get -yq update && \
-    apt-get -yq install nginx busybox
+    apt-get -yq install nginx busybox adduser
     apt-get clean
     adduser --no-create-home --disabled-login --disabled-password nginx
 EOR

@@ -1,0 +1,20 @@
+name: nginx
+services:
+  nginx:
+    container_name: web-server
+    image: dgadams/nginx
+#   image: nginx:alpine-slim
+    restart: unless-stopped
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - /home/doug/www/nginx.conf:/etc/nginx/nginx.conf
+      - /home/doug/www/html:/var/www/html
+      - /home/doug/.certs:/etc/nginx/certs
+#    networks:
+#      - cf-tunnel
+
+#networks:
+#  cf-tunnel:
+#    external: true

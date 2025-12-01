@@ -13,7 +13,7 @@ shopt -s extglob
 	cd /usr/lib/x86_64-linux-gnu
 	EXC="!(libc.*|ld-linux*"					# basic c library
     EXC+="|libresolv.*"                         # needed for busybox
-    EXC+="|libcrypt*|libpcre2*|libssl.*|libz.*" # needed for nginx
+    EXC+="|libcrypt*|libpcre2*|libssl.*|libz*"  # needed for nginx
     EXC+=")"
     rm -rf $EXC
 
