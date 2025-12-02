@@ -11,9 +11,9 @@ shopt -s extglob
 
 # 	remove all libraries except ...
 	cd /usr/lib/x86_64-linux-gnu
-	EXC="!(libc.*|ld-linux*"					# basic c library
-    EXC+="|libresolv.*"                         # needed for busybox
-    EXC+="|libcrypt*|libpcre2*|libssl.*|libz*"  # needed for nginx
+	EXC="!(libc.*|ld-linux*"					    # basic c library
+    EXC+="|libresolv.*"                             # needed for busybox
+    EXC+="|libcrypt*|libpcre2*|libssl.*|libz*"      # needed for nginx
     EXC+=")"
     rm -rf $EXC
 
@@ -27,5 +27,5 @@ shopt -s extglob
 
 # 	And last remove everything from sbin and bin except busybox & nginx.
 	cd /usr/sbin && rm !(nginx)
-	cd /usr/bin  && rm !(busybox)
+	cd /usr/bin  && rm !(busybox|rm)
 

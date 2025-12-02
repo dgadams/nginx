@@ -1,26 +1,24 @@
 #
-# author:	D.G. Adams 2025-03-16
+# author:	D.G. Adams
 #
-# Builds a muntzed down version of nginx.  Size 10.7MB
+# 2025-12-01    moved to trixie
 #
+# Builds a muntzed down version of nginx.
+
 FROM debian:trixie-slim AS dga-build
-
-RUN <<EOR
-    apt-get -yq update && \
-    apt-get -yq install nginx busybox adduser
-    apt-get clean
-    adduser --no-create-home --disabled-login --disabled-password nginx
-EOR
-
 COPY muntz.sh /muntz.sh
 RUN <<EOR
-	./muntz.sh
-	busybox --install -s
-	rm /muntz.sh
+    apt-get -yq update
+    apt-get -yq install nginx
+#    apt-get -yq install busybox
+
+    useradd -r nginx
+    ./muntz.sh
+    rm /muntz.sh /bin/rm
+#	busybox --install -s
 EOR
 ###############################
 
 FROM scratch AS dga-install
 COPY --from=dga-build / /
-USER root
 CMD ["nginx", "-g", "daemon off;", "-e", "stderr"]
