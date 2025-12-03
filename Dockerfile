@@ -5,20 +5,21 @@
 #
 # Builds a muntzed down version of nginx.
 
-FROM debian:trixie-slim AS dga-build
+FROM debian:trixie-slim AS nginx-build
+#FROM debian:bookworm-slim AS nginx-build
 COPY muntz.sh /muntz.sh
 RUN <<EOR
     apt-get -yq update
     apt-get -yq install nginx
-#    apt-get -yq install busybox
+    apt-get -yq install busybox
 
     useradd -r nginx
     ./muntz.sh
     rm /muntz.sh /bin/rm
-#	busybox --install -s
+    busybox --install -s
 EOR
 ###############################
 
-FROM scratch AS dga-install
-COPY --from=dga-build / /
+FROM scratch
+COPY --from=nginx-build / /
 CMD ["nginx", "-g", "daemon off;", "-e", "stderr"]
