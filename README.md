@@ -1,11 +1,15 @@
 # nginx small build
-This is a small 10.7MB image of nginx web server.
+This is a small 14.1MB image of nginx web server.
+
+There are other projects such as nginx-micro that 
+create a statically linked image that are very
+much smaller.  Check them out for really small footprint.
+
 ## Notes:
 - Built on an debian-slim linux.
     - Many unneeded libraries and files are removed to shrink the footprint.
 - Build this with "docker buildx build -t nginx ."
 - Pulls the nginx runtime from debian apt sources.
-- Only 1MB smaller than nginx:alpine-slim
 
 ## Usage:
 I generally run this with a docker compose file:
