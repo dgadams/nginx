@@ -7,15 +7,31 @@
 
 FROM debian:trixie-slim AS nginx-build
 #FROM debian:bookworm-slim AS nginx-build
-COPY muntz.sh /muntz.sh
+
 RUN <<EOR
     apt-get -yq update
     apt-get -yq install nginx
     apt-get -yq install busybox
 
     useradd -r nginx
-    ./muntz.sh
-    rm /muntz.sh /bin/rm
+    bash << END_BASH
+        shopt -s extglob    #bash extension to allow rm !(...)
+
+#       Now remove unneeded files and directories
+        cd /usr/lib && rm -rf !(x86_64-linux-gnu|nginx)
+        cd /usr/lib/x86_64-linux-gnu
+        rm -rf !(libc.*|ld-linux*|libcrypt*|libpcre2*|libssl.*|libz*|libresolv.*)
+
+        cd /var && rm -rf !(lib|log|www)
+        cd /var/lib && rm -rf !(nginx)
+        rm -rf /var/log/apt
+        cd /usr && rm -rf !(bin|lib*|sbin|share)
+        cd /usr/share && rm -rf !(libgcrypt20|nginx)
+        cd /etc && rm -rf !(nginx|passwd|group|gshadow|shadow)
+        cd /usr/sbin && rm !(nginx)
+        cd /usr/bin  && rm !(busybox)
+END_BASH
+
     busybox --install -s
 EOR
 ###############################
