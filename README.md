@@ -1,5 +1,5 @@
 # nginx small build
-This is a small 14.1MB image of nginx web server.
+This is a small image of nginx web server.
 
 There are other projects such as nginx-micro that 
 create a statically linked image that are very
@@ -9,7 +9,8 @@ much smaller.  Check them out for really small footprint.
 - Built on an debian-slim linux.
     - Many unneeded libraries and files are removed to shrink the footprint.
 - Build this with "docker buildx build -t nginx ."
-- Pulls the nginx runtime from debian apt sources.
+
+- alpine image is about 9.5 MB and has the same functionality.
 
 ## Usage:
 I generally run this with a docker compose file:
@@ -19,7 +20,7 @@ services:
   nginx:
     container_name: web-server
     image: dgadams/nginx
-#   image: nginx:alpine-slim
+#   image: dgadams/nginx:alpine
     restart: unless-stopped
     ports:
       - 80:80
