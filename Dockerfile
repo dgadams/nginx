@@ -1,42 +1,29 @@
 #
-# author:	D.G. Adams
-#
-# 2025-12-01    moved to trixie
-#
-# Builds a muntzed down version of nginx.
+# author:	D.G. Adams 2025-12-04
 
-FROM debian:trixie-slim AS nginx-build
-#FROM debian:bookworm-slim AS nginx-build
+FROM alpine:latest AS dga-build
 
 SHELL ["/bin/bash", "-c"]
 RUN <<EOR
-    apt-get -yq update
-    apt-get -yq install nginx busybox
-
+    apk add --update --no-cache nginx bash
+    shopt -s extglob        # bash extension to allow rf !(...)
     useradd -r nginx
-    shopt -s extglob    #bash extension to allow rm !(exclude_file|...)
 
-#   Now remove unneeded files and directories
-    cd /usr/lib/x86_64-linux-gnu
-    rm -rf !(libc.*|ld-linux*|libcrypt*|libpcre2*|libssl.*|libz*|libresolv.*)
+#   Remove files/directories except those needed for nginx
+    cd /usr         && rm -rf !(bin|sbin|lib)
+    cd /usr/lib     && rm -rf !(libcrypt*|libpcre2-8.*|libssl*|libz*)
+    cd /usr/sbin    && rm -rf !(nginx)
+    cd /usr/bin     && rm -rf *
+    cd /var         && rm -rf !(log|lib)
+    cd /lib         && rm -rf !(libc*|ld-musl*)
+    cd /etc         && rm -rf !(group|passwd|shadow|nginx)
+    cd /sbin        && rm -rf !(nginx)
+    cd /bin         && rm -rf *
 
-    rm -rf /var/log/apt
-    cd /etc         && rm -rf !(nginx|passwd|group|gshadow|shadow)
-    cd /var         && rm -rf !(lib|log|www)
-    cd /var/lib     && rm -rf !(nginx)
-    cd /usr         && rm -rf !(bin|lib*|sbin|share)
-    cd /usr/lib     && rm -rf !(x86_64-linux-gnu|nginx)
-    cd /usr/share   && rm -rf !(libgcrypt20|nginx)
-    cd /usr/sbin    && rm !(nginx)
-    cd /usr/bin     && rm !(busybox|bash)
-
-    busybox --install -s
+#    /bin/busybox --install -s
 EOR
-SHELL ["/bin/sh", "-c"]
-RUN rm /bin/bash
-
-###############################
+############################################
 
 FROM scratch
-COPY --from=nginx-build / /
+COPY --from=dga-build / /
 CMD ["nginx", "-g", "daemon off;", "-e", "stderr"]
