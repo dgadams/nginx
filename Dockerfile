@@ -3,13 +3,14 @@
 
 FROM alpine:latest AS dga-build
 
-SHELL ["/bin/bash", "-c"]
+RUN apk add --update --no-cache nginx bash
+
+# Remove files/directories except those needed for nginx
+# Second RUN is needed for bash
 RUN <<EOR
-    apk add --update --no-cache nginx bash
+#!/bin/bash
     shopt -s extglob        # bash extension to allow rf !(...)
     useradd -r nginx
-
-#   Remove files/directories except those needed for nginx
     cd /usr         && rm -rf !(bin|sbin|lib)
     cd /usr/lib     && rm -rf !(libcrypt*|libpcre2-8.*|libssl*|libz*)
     cd /usr/sbin    && rm -rf !(nginx)
@@ -19,8 +20,6 @@ RUN <<EOR
     cd /etc         && rm -rf !(group|passwd|shadow|nginx)
     cd /sbin        && rm -rf !(nginx)
     cd /bin         && rm -rf *
-
-#    /bin/busybox --install -s
 EOR
 ############################################
 
