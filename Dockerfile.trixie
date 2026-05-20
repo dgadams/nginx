@@ -6,7 +6,6 @@
 # Builds a muntzed down version of nginx.
 
 FROM debian:trixie-slim AS nginx-build
-#FROM debian:bookworm-slim AS nginx-build
 
 SHELL ["/bin/bash", "-c"]
 RUN <<EOR
@@ -39,4 +38,4 @@ RUN rm /bin/bash
 
 FROM scratch
 COPY --from=nginx-build / /
-CMD ["nginx", "-g", "daemon off;", "-e", "stderr"]
+CMD ["nginx", "-g", "daemon off;", "-e", "stdout"]
