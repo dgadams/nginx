@@ -6,8 +6,6 @@ services:
     hostname: web-server.dgadams.us # define a FQDN so https can be hosted to cloudflare
     domainname: dgadams.us
     restart: unless-stopped
-#   set ports to allow host to serve pages
-#   otherwise pages only work through cloudflare
     ports:
       - 80:80
       - 443:443
@@ -15,10 +13,3 @@ services:
       - /home/doug/www/nginx.conf:/etc/nginx/nginx.conf
       - /home/doug/www/html:/var/www/html
       - /home/doug/.certs:/etc/nginx/certs
-#    networks:
-#      cloudflare_tunnel:
-#        ipv4_address: 10.12.50.230
-
-#networks:
-#  cloudflare_tunnel:
-#    external: true
