@@ -1,21 +1,23 @@
 # syntax=docker/dockerfile:1
 
-ARG BASE_IMAGE=nginx:1.30.7-alpine3.24-slim
+ARG ALPINE_VERSION=3.24
 ARG NGINX_VERSION=1.30.8
 
-# Stage 1: Build Nginx and stage minimal rootfs
-FROM ${BASE_IMAGE} AS builder
+# Stage 1: build nginx + static healthcheck, assemble the root filesystem
+FROM alpine:${ALPINE_VERSION} AS builder
 ARG NGINX_VERSION
 
-RUN <<EOF
-set -eux
-apk add --no-cache gcc libc-dev make openssl-dev pcre2-dev zlib-dev \
-    linux-headers
+RUN apk add --no-cache \
+    gcc libc-dev linux-headers make openssl-dev pcre2-dev zlib-dev
 
-URL=$(printf 'https://%s/%s/nginx-%s.tar.gz' \
-    'nginx.org' 'download' "$NGINX_VERSION")
-wget -O- "$URL" | tar -xz
-cd "nginx-$NGINX_VERSION"
+WORKDIR /src
+ADD https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz nginx.tar.gz
+
+# Build nginx and install it straight into /rootfs
+RUN <<"EOF"
+set -eux
+tar -xzf nginx.tar.gz
+cd "nginx-${NGINX_VERSION}"
 
 ./configure \
     --prefix=/etc/nginx \
@@ -23,9 +25,12 @@ cd "nginx-$NGINX_VERSION"
     --conf-path=/etc/nginx/nginx.conf \
     --error-log-path=/dev/stderr \
     --http-log-path=/dev/stdout \
-    --pid-path=/var/run/nginx.pid \
-    --lock-path=/var/run/nginx.lock \
-    --with-cc-opt="-O2" \
+    --pid-path=/tmp/nginx.pid \
+    --lock-path=/tmp/nginx.lock \
+    --http-client-body-temp-path=/tmp/client_temp \
+    --http-proxy-temp-path=/tmp/proxy_temp \
+    --with-cc-opt="-O2 -fPIE -fstack-protector-strong" \
+    --with-ld-opt="-Wl,-z,relro,-z,now -pie" \
     --with-http_ssl_module \
     --with-http_v2_module \
     --with-http_realip_module \
@@ -33,11 +38,9 @@ cd "nginx-$NGINX_VERSION"
     --without-http_charset_module \
     --without-http_ssi_module \
     --without-http_userid_module \
-    --without-http_access_module \
     --without-http_auth_basic_module \
     --without-http_mirror_module \
     --without-http_autoindex_module \
-    --without-http_geo_module \
     --without-http_split_clients_module \
     --without-http_referer_module \
     --without-http_fastcgi_module \
@@ -47,75 +50,98 @@ cd "nginx-$NGINX_VERSION"
     --without-http_memcached_module \
     --without-http_empty_gif_module \
     --without-http_browser_module \
-    --without-mail_pop3_module \
-    --without-mail_imap_module \
-    --without-mail_smtp_module \
-    --without-stream_geo_module \
-    --without-stream_map_module \
-    --without-stream_split_clients_module \
-    --without-stream_return_module \
-    --without-stream_upstream_hash_module \
-    --without-stream_upstream_least_conn_module \
-    --without-stream_upstream_random_module \
-    --without-stream_upstream_zone_module
+    --without-http_geo_module \
+    --without-http_upstream_hash_module \
+    --without-http_upstream_ip_hash_module \
+    --without-http_upstream_least_conn_module \
+    --without-http_upstream_random_module \
+    --without-http_upstream_zone_module
 
-make -j"$(getconf _NPROCESSORS_ONLN)"
-make install
-strip --strip-all /usr/sbin/nginx
+make -j"$(nproc)"
+make install DESTDIR=/rootfs
+
+# Keep only the binary; mime.types lives outside /etc/nginx so a
+# bind-mounted /etc/nginx does not hide it
+cd /rootfs
+mkdir -p usr/share/nginx/html
+mv etc/nginx/mime.types usr/share/nginx/
+rm -rf etc/nginx
 EOF
 
-RUN <<EOF
-set -eux
-mkdir -p /rootfs/lib /rootfs/tmp /rootfs/var/cache/nginx /rootfs/var/run \
-    /rootfs/etc/nginx/certs /rootfs/etc/nginx/conf.d \
-    /rootfs/usr/share/nginx/html
-chmod 1777 /rootfs/tmp
+# Minimal static TCP healthcheck (loopback :443, then :80)
+COPY <<"EOF" /src/healthcheck.c
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
-for applet in $(/bin/busybox --list-full); do
-    mkdir -p "/rootfs/$(dirname "$applet")"
-    ln -sf /bin/busybox "/rootfs/$applet"
-done
+static int port_open(unsigned short port) {
+    struct sockaddr_in a = {
+        .sin_family = AF_INET,
+        .sin_port = htons(port),
+        .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
+    };
+    int ok;
+    int s = socket(AF_INET, SOCK_STREAM, 0);
 
-cp /bin/busybox /rootfs/bin/busybox
-cp /usr/sbin/nginx /rootfs/usr/sbin/nginx
-cp /etc/nginx/mime.types /rootfs/etc/nginx/mime.types
-cp /lib/ld-musl-*.so.1 /rootfs/lib/
-cp $(ldd /usr/sbin/nginx /bin/busybox | awk '/=> \// {print $3}' \
-    | sort -u) /rootfs/lib/
+    if (s < 0) return 0;
+    ok = connect(s, (struct sockaddr *)&a, sizeof a) == 0;
+    close(s);
+    return ok;
+}
 
-printf '127.0.0.1 localhost\n' > /rootfs/etc/hosts
-printf 'root:x:0:0:root:/root:/bin/sh\nnginx:x:101:101::/var/cache/nginx:/sbin/nologin\n' \
-    > /rootfs/etc/passwd
-printf 'root:x:0:\nnginx:x:101:\n' > /rootfs/etc/group
+int main(void) {
+    return (port_open(443) || port_open(80)) ? 0 : 1;
+}
+EOF
 
-cat <<'NGINX' > /rootfs/etc/nginx/nginx.conf
+# Fallback config; normally replaced by a bind-mounted /etc/nginx
+COPY <<"EOF" /rootfs/etc/nginx/nginx.conf
 user nginx;
 worker_processes auto;
-pid /var/run/nginx.pid;
+pid /tmp/nginx.pid;
 events { worker_connections 1024; }
 http {
-    include /etc/nginx/mime.types;
+    include /usr/share/nginx/mime.types;
     default_type application/octet-stream;
+    server_tokens off;
     sendfile on;
     keepalive_timeout 65;
     gzip on;
-    include /etc/nginx/conf.d/*.conf;
     server {
         listen 80 default_server;
         location = /healthz { access_log off; return 200 "ok\n"; }
         location / { root /usr/share/nginx/html; index index.html; }
     }
 }
-NGINX
-
-printf '<!doctype html><h1>nginx is running</h1>\n' \
-    > /rootfs/usr/share/nginx/html/index.html
 EOF
 
-# Stage 2: Final minimal image
+COPY <<"EOF" /rootfs/usr/share/nginx/html/index.html
+<!doctype html><h1>nginx is running</h1>
+EOF
+
+RUN <<"EOF"
+set -eux
+strip --strip-all /rootfs/usr/sbin/nginx
+gcc -Os -static -s -o /rootfs/usr/sbin/healthcheck /src/healthcheck.c
+
+install -d -m 1777 /rootfs/tmp
+mkdir -p /rootfs/lib /rootfs/etc/ssl /rootfs/var/www
+cp /etc/ssl/openssl.cnf /rootfs/etc/ssl/
+cp /lib/ld-musl-*.so.1 /rootfs/lib/
+LIBS=$(ldd /rootfs/usr/sbin/nginx | awk '/=> \// {print $3}' | sort -u)
+cp $LIBS /rootfs/lib/
+
+printf 'root:x:0:0:root:/root:/sbin/nologin\n' > /rootfs/etc/passwd
+printf 'nginx:x:101:101::/tmp:/sbin/nologin\n' >> /rootfs/etc/passwd
+printf 'root:x:0:\nnginx:x:101:\n' > /rootfs/etc/group
+EOF
+
+# Stage 2: final shell-less scratch image
 FROM scratch
-COPY --from=builder /rootfs /
-EXPOSE 80 443
+COPY --from=builder /rootfs/ /
+EXPOSE 80 443 8443
+STOPSIGNAL SIGQUIT
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD ["/bin/sh", "-c", "nc -z 127.0.0.1 80 || nc -z 127.0.0.1 443"]
+    CMD ["/usr/sbin/healthcheck"]
 CMD ["/usr/sbin/nginx", "-g", "daemon off;"]
