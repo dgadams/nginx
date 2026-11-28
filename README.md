@@ -26,7 +26,7 @@ name: nginx
 services:
   nginx:
     pull_policy: always
-    image: dgadams/nginx-micro
+    image: dgadams/nginx
 #    image: nginx:alpine-slim
     container_name: nginx
 
