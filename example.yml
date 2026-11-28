@@ -4,7 +4,7 @@ name: nginx
 services:
   nginx:
     pull_policy: always
-    image: dgadams/nginx-micro
+    image: dgadams/nginx
 #    image: nginx:alpine-slim
     container_name: nginx
 
@@ -51,7 +51,7 @@ services:
     volumes:
       - /home/doug/nginx:/etc/nginx:ro  
       - /home/doug/.certs:/etc/certs:ro 
-              
+
 networks:       # enable ipv6 use your own subnet
   default:
     enable_ipv6: true
