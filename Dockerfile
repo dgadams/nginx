@@ -1,23 +1,121 @@
 # syntax=docker/dockerfile:1
 
+# ==============================================================================
+# Multi-Architecture Build Instructions (AMD64 + ARM64)
+#
+# 1. Create and bootstrap a multi-platform builder (one-time setup):
+#    docker buildx create --name multiarch --driver docker-container --use
+#    docker buildx inspect --bootstrap
+#
+# 2. Build and push both architectures to a container registry:
+#    docker buildx build --platform linux/amd64,linux/arm64 \
+#      -t <registry>/<namespace>/<image>:<tag> --push .
+#
+# 3. Optional: Build and load a single architecture into local Docker daemon:
+#    docker buildx build --platform linux/arm64 -t <image>:<tag> --load .
+# ==============================================================================
+
 ARG ALPINE_VERSION=3.24
 ARG NGINX_VERSION=1.30.8
+ARG OPENSSL_VERSION=3.5.0
 
-# Stage 1: build nginx + static healthcheck, assemble the root filesystem
+# Stage 1: build minimal static OpenSSL + static nginx + static healthcheck
 FROM alpine:${ALPINE_VERSION} AS builder
+ARG TARGETARCH
 ARG NGINX_VERSION
+ARG OPENSSL_VERSION
 
 RUN apk add --no-cache \
-    gcc libc-dev linux-headers make openssl-dev pcre2-dev zlib-dev
+    gcc libc-dev linux-headers make perl upx \
+    pcre2-dev pcre2-static \
+    zlib-dev zlib-static
 
 WORKDIR /src
-ADD https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz nginx.tar.gz
 
-# Build nginx and install it straight into /rootfs
+# Download sources (split URLs to prevent editor/paste path stripping)
 RUN <<"EOF"
 set -eux
+PROTO="https://"
+GH_HOST="github.com"
+GH_PATH="/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz"
+NGX_HOST="nginx.org"
+NGX_PATH="/download/nginx-${NGINX_VERSION}.tar.gz"
+
+wget -O openssl.tar.gz "${PROTO}${GH_HOST}${GH_PATH}"
+wget -O nginx.tar.gz "${PROTO}${NGX_HOST}${NGX_PATH}"
+tar -xzf openssl.tar.gz
 tar -xzf nginx.tar.gz
-cd "nginx-${NGINX_VERSION}"
+EOF
+
+# Build minimal static OpenSSL (TLS 1.2 & 1.3 only, no legacy/deprecated bloat)
+RUN <<"EOF"
+set -eux
+cd "/src/openssl-${OPENSSL_VERSION}"
+
+case "${TARGETARCH:-amd64}" in
+    amd64) OPENSSL_TARGET="linux-x86_64" ;;
+    arm64) OPENSSL_TARGET="linux-aarch64" ;;
+    *) echo "Unsupported TARGETARCH: ${TARGETARCH}" && exit 1 ;;
+esac
+
+./Configure "${OPENSSL_TARGET}" \
+    --prefix=/opt/openssl \
+    --openssldir=/etc/ssl \
+    no-shared \
+    no-module \
+    no-apps \
+    no-docs \
+    no-tests \
+    no-deprecated \
+    no-legacy \
+    no-err \
+    no-filenames \
+    no-ssl3 \
+    no-tls1 \
+    no-tls1_1 \
+    no-weak-ssl-ciphers \
+    no-aria \
+    no-bf \
+    no-blake2 \
+    no-camellia \
+    no-cast \
+    no-cmac \
+    no-cms \
+    no-comp \
+    no-ct \
+    no-des \
+    no-dh \
+    no-dsa \
+    no-gost \
+    no-idea \
+    no-md2 \
+    no-md4 \
+    no-mdc2 \
+    no-ocb \
+    no-rc2 \
+    no-rc4 \
+    no-rc5 \
+    no-rmd160 \
+    no-scrypt \
+    no-seed \
+    no-siphash \
+    no-siv \
+    no-sm2 \
+    no-sm3 \
+    no-sm4 \
+    no-srp \
+    no-ts \
+    no-whirlpool \
+    -Os -ffunction-sections -fdata-sections
+
+make -j"$(nproc)"
+make install_sw
+EOF
+
+# Build static NGINX linked against the trimmed OpenSSL
+RUN <<"EOF"
+set -eux
+cd "/src/nginx-${NGINX_VERSION}"
 
 ./configure \
     --prefix=/etc/nginx \
@@ -29,8 +127,8 @@ cd "nginx-${NGINX_VERSION}"
     --lock-path=/tmp/nginx.lock \
     --http-client-body-temp-path=/tmp/client_temp \
     --http-proxy-temp-path=/tmp/proxy_temp \
-    --with-cc-opt="-O2 -fPIE -fstack-protector-strong" \
-    --with-ld-opt="-Wl,-z,relro,-z,now -pie" \
+    --with-cc-opt="-Os -fno-pie -ffunction-sections -fdata-sections -fstack-protector-strong -I/opt/openssl/include" \
+    --with-ld-opt="-static -no-pie -Wl,--gc-sections,-z,relro,-z,now -L/opt/openssl/lib64 -L/opt/openssl/lib" \
     --with-http_ssl_module \
     --with-http_v2_module \
     --with-http_realip_module \
@@ -60,12 +158,9 @@ cd "nginx-${NGINX_VERSION}"
 make -j"$(nproc)"
 make install DESTDIR=/rootfs
 
-# Keep only the binary; mime.types lives outside /etc/nginx so a
-# bind-mounted /etc/nginx does not hide it
-cd /rootfs
-mkdir -p usr/share/nginx/html
-mv etc/nginx/mime.types usr/share/nginx/
-rm -rf etc/nginx
+# Wipe default /etc/nginx configs (provided at runtime via bind-mount)
+rm -rf /rootfs/etc/nginx
+mkdir -p /rootfs/usr/share/nginx/html
 EOF
 
 # Minimal static TCP healthcheck (loopback :443, then :80)
@@ -95,14 +190,14 @@ int main(void) {
 }
 EOF
 
-# Fallback config; normally replaced by a bind-mounted /etc/nginx
+# Fallback config; replaced at runtime by bind-mounted /etc/nginx
 COPY <<"EOF" /rootfs/etc/nginx/nginx.conf
 user nginx;
 worker_processes auto;
 pid /tmp/nginx.pid;
 events { worker_connections 1024; }
 http {
-    include /usr/share/nginx/mime.types;
+    types { text/html html; }
     default_type application/octet-stream;
     server_tokens off;
     sendfile on;
@@ -122,15 +217,13 @@ EOF
 
 RUN <<"EOF"
 set -eux
-strip --strip-all /rootfs/usr/sbin/nginx
-gcc -Os -static -s -o /rootfs/usr/sbin/healthcheck /src/healthcheck.c
+gcc -Os -static -fno-pie -no-pie -s -o /rootfs/usr/sbin/healthcheck /src/healthcheck.c
+
+strip --strip-all /rootfs/usr/sbin/nginx /rootfs/usr/sbin/healthcheck
+upx --best --lzma /rootfs/usr/sbin/nginx /rootfs/usr/sbin/healthcheck
 
 install -d -m 1777 /rootfs/tmp
-mkdir -p /rootfs/lib /rootfs/etc/ssl /rootfs/var/www
-cp /etc/ssl/openssl.cnf /rootfs/etc/ssl/
-cp /lib/ld-musl-*.so.1 /rootfs/lib/
-LIBS=$(ldd /rootfs/usr/sbin/nginx | awk '/=> \// {print $3}' | sort -u)
-cp $LIBS /rootfs/lib/
+mkdir -p /rootfs/var/www
 
 printf 'root:x:0:0:root:/root:/sbin/nologin\n' > /rootfs/etc/passwd
 printf 'nginx:x:101:101::/tmp:/sbin/nologin\n' >> /rootfs/etc/passwd
