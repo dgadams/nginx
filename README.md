@@ -2,8 +2,12 @@
 This is a very small image of nginx.
  - Compressed: 1.6MB, Disk Usage: 3.3MB
  - Two platforms are include:
-   - linux/arm64 - tested on mac
-   - linux/amd64 - tested on linux
+   - linux/arm64 
+       - tested on mac
+       - Not yet tested on raspberry pi
+   - linux/amd64 
+       - tested on intel and amd machines
+       - tested on virtual machines
 
 This was an engineering exercise to see how small I could make nginx while still hosting https static pages and some reverse proxies.
 
@@ -13,9 +17,8 @@ Nothing fancy is in these images.  Just basic static web pages and reverse proxi
 ## Usage docker compose:
  - A basic page is provided if no nginx volume is mounted
  - Certificate files are optional
- - Network is set for IPv6 (Optional).  If not used delete the [::] port assignments
+ - Network is set for IPv6 (Optional).  If not used delete the  network sections and [::] port assignments
  - May need to remove the entrypoint if nginx:alpine-slim image is used.
- - 
 ```
 # example.yml
 
